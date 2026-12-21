@@ -211,25 +211,35 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     /// Redraws the badge whenever the counts change.
     private func observe() {
         withObservationTracking {
-            updateButton(servers: model.serverCount, stale: model.stale.count)
+            updateButton(working: model.workingTitles, servers: model.serverCount, stale: model.stale.count)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
     }
 
-    private func updateButton(servers: Int, stale: Int) {
+    private func updateButton(working: [String], servers: Int, stale: Int) {
         guard let button = item.button else { return }
         button.image = Self.menuBarImage(stale: stale > 0)
         button.contentTintColor = nil
-        let title = servers > 0 ? " \(servers)" : ""
-        button.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium),
-            .foregroundColor: NSColor.white,
+        button.attributedTitle = Self.workingTitle(working.count)
+        button.toolTip = Self.tooltip(working: working, servers: servers, stale: stale)
+        button.setAccessibilityLabel(working.isEmpty ? "Strays" : "Strays, \(working.count) working")
+    }
+
+    /// The green number beside the paw: how many AI sessions are working. Nothing at 0.
+    static func workingTitle(_ count: Int) -> NSAttributedString {
+        NSAttributedString(string: count > 0 ? " \(count)" : "", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
+            .foregroundColor: NSColor.systemGreen,
             .baselineOffset: 0.5,
         ])
-        var tip = servers == 1 ? "1 server running" : "\(servers) servers running"
-        if stale > 0 { tip += ", \(stale) stale" }
-        button.toolTip = "Strays: " + tip
+    }
+
+    static func tooltip(working: [String], servers: Int, stale: Int) -> String {
+        var parts = [working.isEmpty ? "nothing working" : "\(working.count) working", servers == 1 ? "1 server" : "\(servers) servers"]
+        if stale > 0 { parts.append("\(stale) stale") }
+        let names = working.prefix(5).map { "● " + String($0.prefix(60)) }
+        return (["Strays: " + parts.joined(separator: ", ")] + names).joined(separator: "\n")
     }
 
     /// A white paw (drawn white on purpose, not as a template that macOS may tint dark), with a small

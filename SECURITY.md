@@ -17,7 +17,7 @@ is supported.
 |---|---|---|
 | List processes, their folders, arguments and listening TCP ports | `libproc` (`proc_pidinfo`, `proc_pidfdinfo`), `sysctl KERN_PROCARGS2` | Read-only. Full detail only for **your own** processes (the kernel's rule, not a setting) |
 | Tell launchd services from orphans | Runs `/bin/launchctl list` by absolute path, fixed arguments, at most every 30 s | The **only** subprocess in the project |
-| Read Claude Code session status and titles | `~/.claude/sessions/<pid>.json`; the first 256 KB and last 512 KB of that session's transcript, scanning only `custom-title` / `ai-title` / `summary` records | Read-only, regular files only (a FIFO or device there is skipped, not read). The `.key` files next to the status files hold tokens and are **never opened** |
+| Read Claude Code session status and titles | `~/.claude/sessions/<pid>.json` (re-read every 5 s, only for sessions already listed, while the panel is closed); the first 256 KB and last 512 KB of that session's transcript, scanning only `custom-title` / `ai-title` / `summary` records | Read-only, regular files only (a FIFO or device there is skipped, not read). The `.key` files next to the status files hold tokens and are **never opened** |
 | Check whether a port speaks HTTP | One `HEAD / HTTP/1.0` to `127.0.0.1` or `::1`, 0.4 s timeout, once per port | Loopback only |
 | Check whether a port is free | `bind()` on a throwaway socket, closed immediately | Local only |
 | List and stop Docker containers | Docker Engine API over the local unix socket (`~/.docker/run/docker.sock`, OrbStack, Colima, `/var/run/docker.sock`, or `DOCKER_HOST=unix://…`) | Never over TCP. Container ids are checked to be hex before they go into a request path |

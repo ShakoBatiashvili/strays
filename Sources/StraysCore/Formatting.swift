@@ -51,6 +51,21 @@ public enum Formatting {
         }
     }
 
+    /// "Working 3m", "Idle 7m", "Shell task running", "State unknown"; nil for rows that are not AI sessions.
+    public static func agentState(_ stray: Stray, now: Date) -> String? {
+        guard let state = stray.agentState else { return nil }
+        switch state {
+        case .working: return elapsed("Working", since: stray.agentSession?.statusSince, now: now)
+        case .idle: return elapsed("Idle", since: stray.agentSession?.updatedAt, now: now)
+        case .shellTask: return "Shell task running"
+        case .unknown: return "State unknown"
+        }
+    }
+
+    private static func elapsed(_ word: String, since: Date?, now: Date) -> String {
+        since.map { "\(word) \(duration(now.timeIntervalSince($0)))" } ?? word
+    }
+
     public static func tag(_ tag: StaleTag) -> String {
         switch tag {
         case .orphaned: "orphaned"

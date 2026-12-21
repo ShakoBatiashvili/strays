@@ -169,7 +169,7 @@ public enum StaleTag: String, Codable, Sendable, CaseIterable, Comparable {
 
 /// Status published by Claude Code in ~/.claude/sessions/<pid>.json.
 public struct AgentSessionInfo: Hashable, Codable, Sendable {
-    public enum Status: String, Codable, Sendable { case idle, busy, unknown }
+    public enum Status: String, Codable, Sendable { case idle, busy, shell, unknown }
 
     public var pid: Int32
     public var sessionID: String
@@ -179,17 +179,20 @@ public struct AgentSessionInfo: Hashable, Codable, Sendable {
     public var status: Status
     /// Last time the session reported activity.
     public var updatedAt: Date?
+    /// When `status` last changed.
+    public var statusSince: Date?
     /// The user's /rename title, else Claude's AI title for the conversation.
     public var title: String?
 
     public init(pid: Int32, sessionID: String, cwd: String? = nil, name: String? = nil,
-                status: Status = .unknown, updatedAt: Date? = nil, title: String? = nil) {
+                status: Status = .unknown, updatedAt: Date? = nil, statusSince: Date? = nil, title: String? = nil) {
         self.pid = pid
         self.sessionID = sessionID
         self.cwd = cwd
         self.name = name
         self.status = status
         self.updatedAt = updatedAt
+        self.statusSince = statusSince
         self.title = title
     }
 }

@@ -19,6 +19,24 @@ public enum LaunchdReader {
     }
 }
 
+/// A session found by the last full scan: which conversation it is, and which process runs it.
+public struct KnownSession: Sendable, Equatable {
+    public var sessionID: String
+    public var identity: ProcIdentity
+
+    public init(sessionID: String, identity: ProcIdentity) {
+        self.sessionID = sessionID
+        self.identity = identity
+    }
+}
+
+/// What the light 5-second check found.
+public struct SessionCheck: Sendable {
+    public var statuses: [Int32: AgentSessionInfo]
+    /// A session started or ended since the last full scan, so the list of rows is out of date.
+    public var listChanged: Bool
+}
+
 /// Reads Claude Code's session status files and transcript titles (read-only).
 /// Only `<pid>.json` status files are opened; the `.key` files next to them hold tokens and are never read.
 public final class ClaudeSessionReader: @unchecked Sendable {
@@ -49,6 +67,33 @@ public final class ClaudeSessionReader: @unchecked Sendable {
             out[pid] = info
         }
         return out
+    }
+
+    /// PIDs that have a status file right now (the `.key` files beside them are not status files).
+    public func sessionFilePIDs() -> Set<Int32> {
+        let folder = claudeDirectory.appendingPathComponent("sessions")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return Set(names.compactMap { $0.hasSuffix(".json") ? Int32($0.dropLast(5)) : nil })
+    }
+
+    /// The light check between full scans: fresh statuses, and whether a session appeared or went away.
+    public func check(known: [Int32: KnownSession], baseline: Set<Int32>) -> SessionCheck {
+        let statuses = freshStatuses(for: known.mapValues(\.sessionID))
+        let ended = known.contains { ProcessReader.identity(of: $0.key)?.identity != $0.value.identity }
+        return SessionCheck(statuses: statuses, listChanged: ended || sessionFilePIDs() != baseline)
+    }
+
+    /// Re-reads the status files of sessions a full scan already found, without looking at any process.
+    /// A file that now holds a different session (a recycled PID) is ignored.
+    public func freshStatuses(for known: [Int32: String]) -> [Int32: AgentSessionInfo] {
+        let folder = claudeDirectory.appendingPathComponent("sessions")
+        var fresh: [Int32: AgentSessionInfo] = [:]
+        for (pid, sessionID) in known {
+            guard let data = readLimited(folder.appendingPathComponent("\(pid).json"), max: 64 * 1024),
+                  let info = ClaudeSessions.parseStatus(data), info.pid == pid, info.sessionID == sessionID else { continue }
+            fresh[pid] = info
+        }
+        return fresh
     }
 
     private func startedAt(_ data: Data) -> Date? {
