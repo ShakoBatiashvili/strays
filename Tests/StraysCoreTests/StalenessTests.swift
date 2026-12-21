@@ -59,6 +59,16 @@ struct StalenessTests {
         #expect(tags(busy).isEmpty)
     }
 
+    @Test func shellTaskSessionsAgeLikeIdleOnes() {
+        func tags(_ status: AgentSessionInfo.Status, hoursQuiet: Double) -> [StaleTag] {
+            let session = AgentSessionInfo(pid: 500, sessionID: "a", status: status, updatedAt: now.addingTimeInterval(-hoursQuiet * 3600))
+            return Staleness.tags(for: stray(kind: .agent, hoursAgo: 5, cpu: 5_000, session: session), now: now, settings: settings, activity: ActivityTracker())
+        }
+        #expect(tags(.shell, hoursQuiet: 4) == [.idle])
+        #expect(tags(.shell, hoursQuiet: 0.2).isEmpty)
+        #expect(tags(.busy, hoursQuiet: 4).isEmpty)
+    }
+
     @Test func servicesAndSystemAreNeverStale() {
         let service = stray(origin: .launchd(label: "homebrew.mxcl.redis"), hoursAgo: 500, cpu: 1)
         let system = stray(kind: .system, hoursAgo: 500, cpu: 1)

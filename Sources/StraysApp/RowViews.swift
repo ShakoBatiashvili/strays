@@ -39,7 +39,7 @@ struct StrayRow: View {
         }
         .background(
             RoundedRectangle(cornerRadius: Theme.rowRadius)
-                .fill(Color.primary.opacity(hovering || expanded ? 0.05 : 0))
+                .fill(rowFill)
                 .padding(.horizontal, isHelper ? 0 : 4)
         )
         .onHover { hovering = $0 }
@@ -53,10 +53,20 @@ struct StrayRow: View {
 
     // MARK: Pieces
 
-    private var statusDot: some View {
-        let color: Color = stray.isStale ? Theme.stale : (stray.kind == .system ? Color.secondary.opacity(0.5) : .green)
-        return Circle().fill(color).frame(width: 7, height: 7)
-            .help(stray.isStale ? "Stale: " + stray.tags.map(Formatting.tag).joined(separator: ", ") : "Running")
+    @ViewBuilder private var statusDot: some View {
+        if let state = stray.agentState {
+            AgentMarker(state: state, stale: stray.isStale)
+        } else {
+            let color: Color = stray.isStale ? Theme.stale : (stray.kind == .system ? Color.secondary.opacity(0.5) : .green)
+            Circle().fill(color).frame(width: 7, height: 7)
+                .help(stray.isStale ? "Stale: " + stray.tags.map(Formatting.tag).joined(separator: ", ") : "Running")
+        }
+    }
+
+    private var rowFill: Color {
+        let highlighted = hovering || expanded
+        if stray.agentState == .working { return Color.green.opacity(highlighted ? 0.15 : 0.09) }
+        return Color.primary.opacity(highlighted ? 0.05 : 0)
     }
 
     private var titleLine: some View {
@@ -76,6 +86,9 @@ struct StrayRow: View {
             Text(title).font(.system(size: 12)).lineLimit(1)
         }
         HStack(spacing: 0) {
+            if let state = Formatting.agentState(stray, now: model.now) {
+                Text(state + " · ").fontWeight(.medium).foregroundStyle(AgentStyle.tint(stray.agentState))
+            }
             Text(subtitle).lineLimit(1).truncationMode(.middle)
         }
         .font(.system(size: 11))
@@ -85,10 +98,6 @@ struct StrayRow: View {
     private var subtitle: String {
         var parts: [String] = []
         if stray.agentSession?.title == nil || stray.title != stray.command { parts.append(stray.command) }
-        if let session = stray.agentSession, session.status != .unknown {
-            if session.status == .busy { parts.append("working") }
-            else if let updated = session.updatedAt { parts.append("idle \(Formatting.duration(model.now.timeIntervalSince(updated)))") }
-        }
         parts.append(shortOrigin)
         if !stray.helpers.isEmpty { parts.append("\(stray.helpers.count) helper\(stray.helpers.count == 1 ? "" : "s")") }
         if stray.title == stray.command, parts.first == stray.command { parts.removeFirst() }
@@ -212,6 +221,7 @@ struct StrayRow: View {
     private var accessibilityText: String {
         var parts = [stray.kind.singular, stray.title]
         if !stray.ports.isEmpty { parts.append("port " + stray.ports.map(String.init).joined(separator: ", ")) }
+        if let state = Formatting.agentState(stray, now: model.now) { parts.append(state.lowercased()) }
         parts.append("running \(Formatting.duration(stray.age(at: model.now)))")
         if stray.isStale { parts.append(stray.tags.map(Formatting.tag).joined(separator: ", ")) }
         return parts.joined(separator: ", ")

@@ -9,9 +9,14 @@ public enum ClaudeSessions {
               let sessionID = object["sessionId"] as? String
         else { return nil }
         let status = AgentSessionInfo.Status(rawValue: (object["status"] as? String) ?? "") ?? .unknown
-        let updated = (object["updatedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+        let updated = milliseconds(object["updatedAt"])
         return AgentSessionInfo(pid: pid, sessionID: sessionID, cwd: object["cwd"] as? String,
-                                name: object["name"] as? String, status: status, updatedAt: updated)
+                                name: object["name"] as? String, status: status, updatedAt: updated,
+                                statusSince: milliseconds(object["statusUpdatedAt"]) ?? updated)
+    }
+
+    private static func milliseconds(_ value: Any?) -> Date? {
+        (value as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
     }
 
     /// The conversation's title from transcript text (usually the file's head and tail).

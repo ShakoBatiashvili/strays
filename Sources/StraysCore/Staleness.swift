@@ -65,7 +65,7 @@ public enum Staleness {
         let window = settings.idleWindow
         // AI sessions say themselves whether they are working and when they last did.
         if let session = stray.agentSession, session.status != .unknown {
-            guard session.status == .idle, let updated = session.updatedAt else { return false }
+            guard session.status == .idle || session.status == .shell, let updated = session.updatedAt else { return false }
             return now.timeIntervalSince(updated) >= window
         }
         guard stray.age(at: now) >= window else { return false }

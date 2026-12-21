@@ -18,17 +18,20 @@ whether anyone is still watching it, and it stops a thing *and everything it sta
 - **Servers**: anything of yours listening on a TCP port, named after its project folder (git root), with the
   command (`npm run dev`, `uvicorn app.main:app`), uptime, memory, and where it came from (a terminal tab, an AI
   session, launchd, or nowhere: *orphaned*). Ports that speak HTTP open in your browser with one click.
-- **AI sessions**: Claude Code sessions with their conversation title, *idle 2d 4h* or *working*, the terminal
-  tab they live in, and their MCP servers folded underneath. Codex, Gemini CLI, Aider and opencode are
-  recognised too.
+- **AI sessions**: Claude Code sessions with their conversation title, the terminal tab they live in, and their
+  MCP servers folded underneath, grouped by what they are doing: **Working** (green, with how long the current
+  turn has run), **Idle** (hollow dot, with how long it has waited; a session whose shell command is still
+  running says *Shell task running*) and **Can't tell**. Codex, Gemini CLI, Aider and opencode are recognised
+  too, but they don't report whether they are busy, so they sit in *Can't tell* and never count as working.
 - **Scripts & workers**: Node, Python, Bun, Deno, Ruby, Go, Rust, Java, PHP, .NET and Elixir processes without a port.
 - **Docker containers** with their published ports, when Docker Desktop, OrbStack or Colima is running.
 - **System & apps** (collapsed): macOS and app processes that hold a port, with an explanation for the classic
   one: port 5000/7000 is macOS's AirPlay Receiver.
 
 Rows that need attention get tags: **orphaned** (its terminal or parent is gone), **idle** (no real CPU use, or
-an idle AI session, for 3 h), **old** (running over 24 h). The menu-bar paw gets an orange dot when anything is
-stale, and a daily reminder (18:00 by default) lists what is still running.
+an idle AI session, for 3 h), **old** (running over 24 h). The menu-bar paw shows a green number: how many AI sessions
+are working right now (nothing when none are), and gets an orange dot when anything is stale. Its tooltip names the
+working sessions. A daily reminder (18:00 by default) lists what is still running.
 
 ## What it does
 
@@ -64,8 +67,10 @@ SERVERS (2)
   :4321        docs-site              npm start                          up 1d 2h   no terminal (orphaned) · pid 340 · ⚠ orphaned, idle, old
   :8000        billing-api            uvicorn app.main:app --reload …    up 1h 30m  started by Claude Code · pid 325
 
-AI SESSIONS (1)
+AI SESSIONS (3): 1 working · 1 idle · 1 shell task
+● pid 332      shop                   "Checkout page redesign"           up 2h 30m  working 4m · Terminal tab ttys003
   pid 322      billing-api            "Refund webhook retries"           up 2d 4h   idle 1d 4h · Terminal tab ttys002 · +2 helpers · ⚠ idle, old
+  pid 392      docs-site              "Preview the docs migration"       up 3h 30m  shell task running · Terminal tab ttys005
 
 $ strays who :5000
 That's macOS's AirPlay Receiver. To free :5000, turn it off in System Settings > General > AirDrop & Handoff.
@@ -89,7 +94,7 @@ cp -R "$(brew --prefix strays)/Strays.app" ~/Applications/ && open ~/Application
 
 ```sh
 git clone https://github.com/ShakoBatiashvili/strays.git && cd strays
-make test      # 106 unit and real-system tests (they start and stop their own throwaway processes)
+make test      # 122 unit and real-system tests (they start and stop their own throwaway processes)
 make app       # dist/Strays.app, ad-hoc signed
 make audit     # checks the safety claims below against the source and the built app
 make install   # copies it to ~/Applications
@@ -114,8 +119,9 @@ Strays is meant to be trusted with a Stop button, so it is deliberately small. D
 - **Secrets stay hidden.** API keys, tokens and passwords on command lines (`--api-key …`, `TOKEN=…`,
   `postgres://user:pass@…`, `Bearer …`, `mysql -p…`, `sk-…`, `ghp_…`, JWTs, JSON bodies) are masked everywhere
   Strays shows or prints a command. It is a best effort, not a guarantee.
-- **Read-only peeks at Claude Code.** It reads `~/.claude/sessions/<pid>.json` and the title lines of the session
-  transcript; the token files beside them are never opened.
+- **Read-only peeks at Claude Code.** It reads `~/.claude/sessions/<pid>.json` (again every 5 s while the panel is
+  closed, so the menu-bar count stays current) and the title lines of the session transcript; the token files
+  beside them are never opened.
 - **No third-party code**, no private APIs, one fixed subprocess (`/bin/launchctl list`, to tell brew services from
   orphans), one entitlement (Apple Events, for *Show terminal tab*). `make audit` checks all of this.
 

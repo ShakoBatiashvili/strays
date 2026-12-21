@@ -223,6 +223,78 @@ struct ClaudeSessionReaderTests {
     }
 }
 
+@Suite(.serialized)
+struct ClaudeFreshStatusTests {
+    @Test func rereadsTheStatusFilesOfKnownSessionsOnly() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("strays-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sessions = root.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        func write(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: sessions.appendingPathComponent(name)) }
+        try write("101.json", #"{"pid":101,"sessionId":"a","status":"busy","updatedAt":1794252910869,"statusUpdatedAt":1794252000000}"#)
+        try write("102.json", #"{"pid":102,"sessionId":"someone-else","status":"idle"}"#)
+        try write("103.json", "not json")
+        try write("105.json", #"{"pid":105,"sessionId":"e","status":"idle"}"#)
+        try write("101.deadbeef.key", "secret")
+
+        let reader = ClaudeSessionReader(claudeDirectory: root)
+        let fresh = reader.freshStatuses(for: [101: "a", 102: "b", 103: "c", 104: "d"])
+        #expect(Array(fresh.keys) == [101])
+        #expect(fresh[101]?.status == .busy)
+        #expect(fresh[101]?.statusSince == Date(timeIntervalSince1970: 1_794_252_000))
+
+        try write("101.json", #"{"pid":101,"sessionId":"a","status":"idle","updatedAt":1794253000000}"#)
+        #expect(reader.freshStatuses(for: [101: "a"])[101]?.status == .idle)
+    }
+}
+
+@Suite(.serialized)
+struct ClaudeSessionCheckTests {
+    private let me = getpid()
+
+    private func sessionsFolder() throws -> (root: URL, write: (String, String) throws -> Void) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("strays-test-\(UUID().uuidString)")
+        let sessions = root.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        return (root, { name, text in try Data(text.utf8).write(to: sessions.appendingPathComponent(name)) })
+    }
+
+    private func myIdentity() throws -> ProcIdentity { try #require(ProcessReader.identity(of: me)).identity }
+
+    @Test func staysQuietWhenNothingChanged() throws {
+        let folder = try sessionsFolder()
+        defer { try? FileManager.default.removeItem(at: folder.root) }
+        try folder.write("\(me).json", #"{"pid":\#(me),"sessionId":"a","status":"busy"}"#)
+        try folder.write("\(me).deadbeef.key", "secret")
+        let reader = ClaudeSessionReader(claudeDirectory: folder.root)
+        #expect(reader.sessionFilePIDs() == [me])
+
+        let check = reader.check(known: [me: KnownSession(sessionID: "a", identity: try myIdentity())], baseline: [me])
+        #expect(check.listChanged == false)
+        #expect(check.statuses[me]?.status == .busy)
+    }
+
+    @Test func noticesANewStatusFile() throws {
+        let folder = try sessionsFolder()
+        defer { try? FileManager.default.removeItem(at: folder.root) }
+        let reader = ClaudeSessionReader(claudeDirectory: folder.root)
+        try folder.write("\(me).json", #"{"pid":\#(me),"sessionId":"a","status":"idle"}"#)
+        #expect(reader.check(known: [:], baseline: []).listChanged)
+    }
+
+    @Test func noticesASessionThatEnded() throws {
+        let folder = try sessionsFolder()
+        defer { try? FileManager.default.removeItem(at: folder.root) }
+        let reader = ClaudeSessionReader(claudeDirectory: folder.root)
+        let gone = KnownSession(sessionID: "x", identity: ProcIdentity(pid: 2_000_000_000, startMicros: 1))
+        #expect(reader.check(known: [2_000_000_000: gone], baseline: []).listChanged)
+
+        // Same PID, different start time: another process now owns it.
+        let recycled = KnownSession(sessionID: "a", identity: ProcIdentity(pid: me, startMicros: try myIdentity().startMicros + 1))
+        #expect(reader.check(known: [me: recycled], baseline: []).listChanged)
+    }
+}
+
 /// A fake Docker engine on a temporary unix socket.
 final class FakeDocker {
     let path: String

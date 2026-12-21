@@ -80,10 +80,12 @@ private struct ListPage: View {
         let agents = model.strays.filter { $0.kind == .agent }.count
         let scripts = model.strays.filter { $0.kind == .script }.count
         let stale = model.stale
+        let working = model.agentSummary.working
         HStack(spacing: 6) {
             Text(countText(servers, "server") + " · " + countText(agents, "AI session") + " · " + countText(scripts, "script"))
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(1)
+            if working > 0 { WorkingChip(count: working) }
             Spacer(minLength: 4)
             if !stale.isEmpty {
                 Button {
@@ -115,7 +117,11 @@ private struct ListPage: View {
                     let rows = model.section(kind)
                     if !rows.isEmpty {
                         SectionHeader(title: kind.title, count: rows.count)
-                        ForEach(rows) { stray in StrayRow(model: model, stray: stray) }
+                        if kind == .agent {
+                            AgentGroupsView(model: model, rows: rows)
+                        } else {
+                            ForEach(rows) { stray in StrayRow(model: model, stray: stray) }
+                        }
                     }
                 }
                 if !model.visibleContainers.isEmpty {
@@ -208,6 +214,27 @@ struct IconButton: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.08), value: hovering)
         .accessibilityLabel(help)
+    }
+}
+
+/// AI sessions grouped by what they are doing: Working on top, then Idle (which can be folded), then Can't tell.
+private struct AgentGroupsView: View {
+    @Bindable var model: AppModel
+    let rows: [Stray]
+
+    private var showIdle: Bool { !model.idleGroupFolded || !model.filter.isEmpty }
+
+    var body: some View {
+        ForEach(AgentGrouping.groups(rows), id: \.group) { entry in
+            if entry.group == .idle {
+                AgentGroupHeader(group: .idle, count: entry.rows.count, collapsed: !showIdle) { model.idleGroupFolded.toggle() }
+            } else {
+                AgentGroupHeader(group: entry.group, count: entry.rows.count)
+            }
+            if entry.group != .idle || showIdle {
+                ForEach(entry.rows) { stray in StrayRow(model: model, stray: stray) }
+            }
+        }
     }
 }
 

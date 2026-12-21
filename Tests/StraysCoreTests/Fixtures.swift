@@ -86,6 +86,16 @@ enum Fixtures {
                                                       updatedAt: now.addingTimeInterval(-65 * 3600), title: "Fix checkout bug")])
     }
 
+    static func agent(_ pid: Int32, _ status: AgentSessionInfo.Status?, since seconds: TimeInterval = 600) -> Stray {
+        let root = p(pid, 1, "/Users/dev/.local/bin/claude", ["claude"], tty: "ttys009", hoursAgo: 5)
+        let session = status.map {
+            AgentSessionInfo(pid: pid, sessionID: "s-\(pid)", status: $0, updatedAt: now.addingTimeInterval(-seconds),
+                             statusSince: now.addingTimeInterval(-seconds), title: "Session \(pid)")
+        }
+        return Stray(kind: .agent, root: root, members: [root], runtime: .claude, command: "claude",
+                     origin: .terminal(tty: "ttys009", app: "Terminal"), tty: "ttys009", agentSession: session)
+    }
+
     static func strays() -> [Stray] {
         StrayBuilder.build(world(), project: { ProjectResolver.resolve(cwd: $0, home: "/Users/dev", exists: projects.contains) })
     }

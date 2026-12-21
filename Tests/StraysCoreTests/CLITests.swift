@@ -82,6 +82,22 @@ struct TextReportTests {
         #expect(text.contains("+2 helpers"))
     }
 
+    @Test func aiSessionsShowASummaryWorkingFirstAndAMarker() {
+        let rows = [Fixtures.agent(10, .idle, since: 420), Fixtures.agent(11, .busy, since: 180),
+                    Fixtures.agent(12, .shell, since: 900), Fixtures.agent(13, nil)]
+        let lines = TextReport.render(rows, now: Fixtures.now).split(separator: "\n").map(String.init)
+        #expect(lines[0] == "AI SESSIONS (4): 1 working · 1 idle · 1 shell task · 1 state unknown")
+        #expect(lines[1].hasPrefix("● ") && lines[1].contains("working 3m"))
+        #expect(lines[2].hasPrefix("  ") && lines[2].contains("idle 7m"))
+        #expect(lines[3].contains("shell task running"))
+        #expect(lines[4].contains("state unknown"))
+    }
+
+    @Test func jsonCarriesTheShellStatus() throws {
+        let json = StrayJSON.encode([Fixtures.agent(12, .shell)], now: Fixtures.now)
+        #expect(json.contains(#""status" : "shell""#))
+    }
+
     @Test func emptyIsFriendly() {
         #expect(TextReport.render([], now: Fixtures.now) == "Nothing running. Nice and tidy.")
     }

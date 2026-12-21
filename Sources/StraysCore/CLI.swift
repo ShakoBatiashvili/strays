@@ -142,8 +142,8 @@ public enum TextReport {
             let rows = strays.filter { $0.kind == kind }
             guard !rows.isEmpty else { continue }
             if !lines.isEmpty { lines.append("") }
-            lines.append("\(kind.title.uppercased()) (\(rows.count))")
-            lines += rows.map { "  " + row($0, now: now) }
+            lines.append(header(kind, rows))
+            lines += ordered(rows).map { ($0.agentState == .working ? "● " : "  ") + row($0, now: now) }
         }
         if !containers.isEmpty {
             if !lines.isEmpty { lines.append("") }
@@ -157,14 +157,21 @@ public enum TextReport {
         return lines.joined(separator: "\n")
     }
 
+    private static func header(_ kind: StrayKind, _ rows: [Stray]) -> String {
+        let title = "\(kind.title.uppercased()) (\(rows.count))"
+        return kind == .agent ? "\(title): \(AgentSummary(rows).text)" : title
+    }
+
+    private static func ordered(_ rows: [Stray]) -> [Stray] {
+        rows.first?.kind == .agent ? AgentGrouping.groups(rows).flatMap(\.rows) : rows
+    }
+
     public static func row(_ s: Stray, now: Date) -> String {
         let first = s.ports.isEmpty ? "pid \(s.root.pid)" : Formatting.ports(s.ports)
         let what: String
         if let title = s.agentSession?.title { what = "\"\(title)\"" } else { what = s.command }
         var detail = [Formatting.origin(s.origin)]
-        if let session = s.agentSession, let updated = session.updatedAt, session.status != .unknown {
-            detail.insert(session.status == .busy ? "working" : "idle \(Formatting.duration(now.timeIntervalSince(updated)))", at: 0)
-        }
+        if let state = Formatting.agentState(s, now: now) { detail.insert(state.lowercased(), at: 0) }
         if !s.helpers.isEmpty { detail.append("+\(s.helpers.count) helper\(s.helpers.count == 1 ? "" : "s")") }
         if !s.ports.isEmpty { detail.append("pid \(s.root.pid)") }
         if !s.tags.isEmpty { detail.append("⚠ " + s.tags.map(Formatting.tag).joined(separator: ", ")) }

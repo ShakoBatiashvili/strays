@@ -5,6 +5,8 @@ import ServiceManagement
 import StraysCore
 import StraysSystem
 
+private let idleFoldedKey = "idleGroupFolded"
+
 /// Everything the panel shows, refreshed in the background.
 @MainActor
 @Observable
@@ -37,6 +39,9 @@ final class AppModel {
     var page: Page = .list
     var expanded: Set<ProcIdentity> = []
     var showSystem = false
+    var idleGroupFolded = UserDefaults.standard.bool(forKey: idleFoldedKey) {
+        didSet { UserDefaults.standard.set(idleGroupFolded, forKey: idleFoldedKey) }
+    }
     var stopping: Set<ProcIdentity> = []
     var stoppingContainers: Set<String> = []
     var rowErrors: [ProcIdentity: String] = [:]
@@ -63,6 +68,8 @@ final class AppModel {
     private var activity = ActivityTracker()
     private var records: [ProcRecord] = []
     private var timer: Timer?
+    private var statusTimer: Timer?
+    private var sessionFiles: Set<Int32> = []
     private var refreshQueued = false
     private var bannerTask: Task<Void, Never>?
     let isLive: Bool
@@ -82,6 +89,7 @@ final class AppModel {
         self.scanner = nil
         self.settings = settings
         self.isLive = false
+        self.idleGroupFolded = false
         self.strays = strays
         self.containers = containers
         self.dockerAvailable = !containers.isEmpty
@@ -101,6 +109,9 @@ final class AppModel {
     }
     var serverCount: Int { strays.filter { $0.kind == .server }.count + containers.filter { !$0.publishedPorts.isEmpty }.count }
     var stale: [Stray] { strays.filter(\.isStale) }
+    var agentSummary: AgentSummary { AgentSummary(strays) }
+    /// What the working sessions are about, for the menu-bar tooltip.
+    var workingTitles: [String] { strays.filter { $0.agentState == .working }.map { $0.agentSession?.title ?? $0.title } }
     var filterPort: UInt16? { PortQuery.port(in: filter) }
 
     func section(_ kind: StrayKind) -> [Stray] { visible.filter { $0.kind == kind } }
@@ -126,15 +137,44 @@ final class AppModel {
         reschedule()
     }
 
-    /// Every 3 s while the panel is open, every 30 s otherwise (enough for the badge and the nudge).
+    /// A full scan every 3 s while the panel is open, every 30 s otherwise. Closed, the menu-bar count also
+    /// gets a light check of the Claude status files every 5 s.
     private func reschedule() {
         guard isLive else { return }
         timer?.invalidate()
+        statusTimer?.invalidate()
+        statusTimer = nil
         let interval: TimeInterval = panelOpen ? 3 : 30
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshSoon() }
         }
         timer?.tolerance = interval / 5
+        guard !panelOpen else { return }
+        statusTimer = Timer.scheduledTimer(withTimeInterval: Self.statusInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshStatuses() }
+        }
+        statusTimer?.tolerance = 1
+    }
+
+    private static let statusInterval: TimeInterval = 5
+
+    /// Between full scans: re-reads the status files of the AI sessions already listed, and asks for a full
+    /// scan as soon as a session starts or ends.
+    func refreshStatuses() {
+        guard isLive, let scanner, !isRefreshing else { return }
+        let known = Dictionary(strays.compactMap { stray in
+            stray.agentSession.map { ($0.pid, KnownSession(sessionID: $0.sessionID, identity: stray.root.identity)) }
+        }, uniquingKeysWith: { first, _ in first })
+        let baseline = sessionFiles
+        Task {
+            let check = await offMain(qos: .utility) { scanner.claude.check(known: known, baseline: baseline) }
+            if check.listChanged { refreshSoon() }
+            let updated = AgentLiveStatus.apply(check.statuses, to: strays)
+            guard updated != strays else { return }
+            strays = updated
+            now = Date()
+            reapplyStaleness()
+        }
     }
 
     func refreshSoon() {
@@ -149,16 +189,18 @@ final class AppModel {
         isRefreshing = true
         let settings = self.settings
         let activity = self.activity
-        let result = await offMain(qos: .utility) { () -> (strays: [Stray], records: [ProcRecord], containers: [DockerContainer]?, now: Date) in
+        let result = await offMain(qos: .utility) { () -> (strays: [Stray], records: [ProcRecord], containers: [DockerContainer]?, now: Date, sessionFiles: Set<Int32>) in
             let now = Date()
+            let sessionFiles = scanner.claude.sessionFilePIDs()
             let scan = scanner.scan(settings: settings, activity: activity, now: now)
             let containers = DockerClient.discover().flatMap { try? $0.containers() }
-            return (scan.strays, scan.records, containers, now)
+            return (scan.strays, scan.records, containers, now, sessionFiles)
         }
 
         now = result.now
         strays = DockerDedup.hidePublished(result.strays, containers: result.containers ?? [])
         records = result.records
+        sessionFiles = result.sessionFiles
         processCount = result.records.count
         containers = result.containers ?? []
         dockerAvailable = result.containers != nil

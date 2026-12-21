@@ -31,6 +31,19 @@ struct ClaudeSessionParserTests {
         #expect(info.status == .busy)
     }
 
+    @Test func shellStatus() throws {
+        let info = try #require(ClaudeSessions.parseStatus(Data(#"{"pid":7,"sessionId":"x","status":"shell"}"#.utf8)))
+        #expect(info.status == .shell)
+    }
+
+    @Test func statusSinceIsWhenTheStatusLastChanged() throws {
+        let changed = #"{"pid":7,"sessionId":"x","status":"busy","updatedAt":1794252910869,"statusUpdatedAt":1794252000000}"#
+        let info = try #require(ClaudeSessions.parseStatus(Data(changed.utf8)))
+        #expect(info.statusSince == Date(timeIntervalSince1970: 1_794_252_000))
+        let legacy = try #require(ClaudeSessions.parseStatus(Data(#"{"pid":7,"sessionId":"x","status":"busy","updatedAt":1794252910869}"#.utf8)))
+        #expect(legacy.statusSince == Date(timeIntervalSince1970: 1_794_252_910.869))
+    }
+
     @Test func titlePrefersTheUsersRenameThenTheLatestAITitle() {
         let lines = [
             #"{"type":"user","message":{"content":"hi"}}"#,
