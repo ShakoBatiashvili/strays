@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 import StraysCore
 
 enum AgentStyle {
@@ -47,36 +48,115 @@ struct AgentMarker: View {
 }
 
 private struct PulsingDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulsing = false
-
-    var body: some View {
-        Circle().fill(Color.green).frame(width: 7, height: 7)
-            .overlay(
-                Circle().stroke(Color.green, lineWidth: 1.5)
-                    .scaleEffect(pulsing ? 2.4 : 1)
-                    .opacity(pulsing ? 0 : 0.7)
-            )
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeOut(duration: 1.3).repeatForever(autoreverses: false)) { pulsing = true }
-            }
-    }
+    var body: some View { LoopingShape(kind: .pulse).frame(width: 7, height: 7) }
 }
 
 private struct Spinner: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turning = false
+    var body: some View { LoopingShape(kind: .spinner).frame(width: 10, height: 10) }
+}
 
-    var body: some View {
-        Circle().trim(from: 0, to: 0.75)
-            .stroke(Color.green, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-            .frame(width: 10, height: 10)
-            .rotationEffect(.degrees(turning ? 360 : 0))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turning = true }
-            }
+private enum LoopKind { case pulse, spinner }
+
+/// The pulsing dot and the spinner, animated by Core Animation. SwiftUI's own `repeatForever` re-renders the whole
+/// panel every frame (about 55% of a core), and keeps doing it while the popover is closed. Core Animation runs
+/// these in the render server instead, so they cost the app nothing and stop by themselves when nothing is on screen.
+private struct LoopingShape: NSViewRepresentable {
+    let kind: LoopKind
+
+    func makeNSView(context: Context) -> LoopingShapeView { LoopingShapeView(kind: kind) }
+    func updateNSView(_ view: LoopingShapeView, context: Context) {}
+}
+
+private final class LoopingShapeView: NSView {
+    private static let animationKey = "loop"
+    private let kind: LoopKind
+    private let dot = CAShapeLayer()
+    private let ring = CAShapeLayer()
+
+    init(kind: LoopKind) {
+        self.kind = kind
+        super.init(frame: .zero)
+        wantsLayer = true
+        ring.fillColor = nil
+        ring.lineCap = .round
+        switch kind {
+        case .pulse:
+            ring.lineWidth = 1.5
+            ring.opacity = 0.7  // the resting look, which is also what Reduce Motion shows
+            layer?.addSublayer(dot)
+        case .spinner:
+            ring.lineWidth = 1.8
+            ring.strokeEnd = 0.75
+        }
+        layer?.addSublayer(ring)
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func layout() {
+        super.layout()
+        let side = min(bounds.width, bounds.height)
+        let size = CGSize(width: side, height: side)
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        for shape in [dot, ring] {
+            shape.bounds = CGRect(origin: .zero, size: size)
+            shape.position = center
+            shape.path = CGPath(ellipseIn: shape.bounds, transform: nil)
+        }
+        startAnimation()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        startAnimation()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let green = NSColor.systemGreen.cgColor
+            ring.strokeColor = green
+            dot.fillColor = green
+        }
+    }
+
+    private func startAnimation() {
+        guard window != nil, ring.animation(forKey: Self.animationKey) == nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        ring.add(animation(), forKey: Self.animationKey)
+    }
+
+    private func animation() -> CAAnimation {
+        switch kind {
+        case .pulse:
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = 1
+            grow.toValue = 2.4
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.7
+            fade.toValue = 0
+            let group = CAAnimationGroup()
+            group.animations = [grow, fade]
+            group.duration = 1.3
+            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            group.repeatCount = .infinity
+            return group
+        case .spinner:
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.fromValue = 0
+            turn.toValue = -2 * Double.pi  // a layer's positive angle is anticlockwise; the panel turns clockwise
+            turn.duration = 0.9
+            turn.timingFunction = CAMediaTimingFunction(name: .linear)
+            turn.repeatCount = .infinity
+            return turn
+        }
     }
 }
 

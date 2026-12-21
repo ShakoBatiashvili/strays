@@ -47,6 +47,8 @@ shows exactly what the session reports and calls any other value "State unknown"
 - **Markers**: a pulsing green dot and "Working 3m" (time in the current turn) on a soft green row; a hollow grey
   dot and "Idle 7m"; a blue terminal glyph and "Shell task running"; a grey question mark and "State unknown".
   Colour is never the only signal, and Reduce Motion turns the pulse and the spinner into still shapes.
+  They are Core Animation layers on purpose: a SwiftUI `repeatForever` re-rendered the whole panel every frame
+  (about 55% of a core) and kept doing so while the popover was closed.
 - **Freshness**: with the panel closed, a full scan runs every 30 s and a light check re-reads only the status files
   of the sessions already listed every 5 s. That check needs no process table, and a file that now names another
   session (a recycled PID) is ignored.
